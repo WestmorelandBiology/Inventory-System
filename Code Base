@@ -1,0 +1,341 @@
+/// Inventory system with google sheets
+function updateInventoryItem(sheetName, itemName, quantity) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(sheetName);
+  const data = sheet.getDataRange().getValues();
+  const itemFound = data.some((row, i) => {
+    if (row[0].toLowerCase() === itemName.toLowerCase()) {
+      const labWeek = row[4]; // Lab Week from the sheet
+      const course = row[5];   // Course from the sheet
+
+      sheet.getRange(i + 1, 2).setValue(quantity);
+      sheet.getRange(i + 1, 4).setValue(new Date());
+      
+      if (quantity === 0) {
+        sendEmailNotificationForZero(sheetName, itemName, course); // Pass course
+      } else {
+        sendEmailNotification(sheetName, itemName, quantity, labWeek, course);
+      }
+      
+      Logger.log(`Updated ${itemName} to quantity ${quantity} in ${sheetName}.`);
+      return true; // Stop searching
+    }
+    return false; // Continue searching
+  });
+
+  if (!itemFound) {
+    Logger.log(`Item ${itemName} not found in ${sheetName}.`);
+  }
+}
+
+
+
+function getEmailAddresses(sheetName, course) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('EmailAddresses');
+  const data = sheet.getDataRange().getValues();
+  
+  // Find matching rows based on location and course
+  const emails = [];
+  for (let i = 0; i < data.length; i++) {
+    if (
+      data[i][0].toLowerCase() === sheetName.toLowerCase() && 
+      (data[i][1].toLowerCase() === course.toLowerCase() || course.toLowerCase() === 'all')
+    ) {
+      const emailList = data[i][2].split(',').map(email => email.trim());
+      emails.push(...emailList);
+    }
+  }
+
+  return [...new Set(emails)]; // Return unique email addresses
+}
+
+function sendEmailNotification(sheetName, itemName, quantity, labWeek, course) {
+  const sheetUrl = "https://docs.google.com/spreadsheets/d/1eYD3ksdXCtRYpGYVY77Hlg9RRbagf1qb2V3NTfi__ko/edit?gid=0"; // URL of the sheet
+  let body;
+
+  // Specific item messages
+  const specialItems = {
+    planaria: `
+    Planaria have been ordered for ${sheetName}. 
+    
+    The quantity of ${itemName} has been updated to ${quantity} at ${sheetName}.
+    These items are for Lab Week ${labWeek} in ${course}.
+
+    You will receive a reply to this email with the delivery date.
+
+    View the updated inventory here: ${sheetUrl}
+    `,
+    protists: `
+    Protists have been prepared and ordered for ${sheetName}. 
+    
+    The quantity of ${itemName} has been updated to ${quantity} at ${sheetName}.
+    These items are for Lab Week ${labWeek} in ${course}.
+
+    You will receive a reply to this email with the delivery date.
+
+    View the updated inventory here: ${sheetUrl}
+    `,
+    daphnia: `
+    Daphnia have been ordered for ${sheetName}. 
+    
+    The quantity of ${itemName} has been updated to ${quantity} at ${sheetName}.
+    These items are for Lab Week ${labWeek} in ${course}.
+
+    You will receive a reply to this email with the delivery date.
+
+    View the updated inventory here: ${sheetUrl}
+    `
+  };
+
+  if (specialItems[itemName.toLowerCase()]) {
+    body = specialItems[itemName.toLowerCase()];
+  } else if (sheetName.toLowerCase() === 'youngwood') {
+    // Custom message for Youngwood location
+    body = `
+    ${itemName} were placed in the lab at Youngwood.
+    
+    These items are for Lab Week ${labWeek} in ${course}.
+
+    You can view the updated inventory sheet here: ${sheetUrl}
+    `;
+  } else {
+    // Default message for other locations
+    body = `
+    ${itemName} were sent to the mailroom for the next courier delivery.
+    The quantity of ${itemName} has been updated to ${quantity} at ${sheetName}. 
+
+    These items are for Lab Week ${labWeek} in ${course}.
+
+    You can view the updated inventory sheet here: ${sheetUrl}
+    `;
+  }
+
+  sendEmail(sheetName, course, `Inventory Update: ${sheetName}`, body);
+}
+
+/*
+function sendEmailNotification(sheetName, itemName, quantity, labWeek, course) {
+  const sheetUrl = "https://docs.google.com/spreadsheets/d/1eYD3ksdXCtRYpGYVY77Hlg9RRbagf1qb2V3NTfi__ko/edit?gid=0"; // URL of the sheet
+  
+  // Custom message for Youngwood location
+  let body;
+  if (sheetName.toLowerCase() === 'youngwood') {
+    body = `
+    ${itemName} were placed in the lab at Youngwood.
+    
+    These items are for Lab Week ${labWeek} in ${course}.
+
+    You can view the updated inventory sheet here: (${sheetUrl})
+    `;
+  } else {
+    // Default message for other locations
+    body = `
+    ${itemName} were sent to the mailroom for the next courier delivery.
+    The quantity of ${itemName} has been updated to ${quantity} at ${sheetName}. 
+
+    These items are for Lab Week ${labWeek} in ${course}.
+
+    You can view the updated inventory sheet here: (${sheetUrl})
+    `;
+  }
+
+  sendEmail(sheetName, course, `Inventory Update: ${sheetName}`, body);
+}
+
+function sendEmailNotification(sheetName, itemName, quantity, labWeek, course) {
+  const sheetUrl = "https://docs.google.com/spreadsheets/d/1eYD3ksdXCtRYpGYVY77Hlg9RRbagf1qb2V3NTfi__ko/edit?gid=0"; // URL of the sheet
+  
+  let body;
+
+  // Custom email body for specific items
+  if (itemName.toLowerCase() === 'planaria') {
+    body = `
+    Planaria have been ordered for ${sheetName}. 
+    
+    The quantity of ${itemName} has been updated to ${quantity} at ${sheetName}.
+    These items are for Lab Week ${labWeek} in ${course}.
+
+    You will receive a reply to this email with the delivery date.
+
+    View the updated inventory here: ${sheetUrl}
+    `;
+  } else if (itemName.toLowerCase() === 'protists') {
+    body = `
+    Protists have been prepared ordered for ${sheetName}. 
+    
+    The quantity of ${itemName} has been updated to ${quantity} at ${sheetName}.
+    These items are for Lab Week ${labWeek} in ${course}.
+
+    You will receive a reply to this email with the delivery date.
+
+    View the updated inventory here: ${sheetUrl}
+    `;
+  } else if (itemName.toLowerCase() === 'daphnia') {
+    body = `
+    Daphnia have been ordered for ${sheetName}. 
+    
+    The quantity of ${itemName} has been updated to ${quantity} at ${sheetName}.
+    These items are for Lab Week ${labWeek} in ${course}.
+
+    You will receive a reply to this email with the delivery date.
+
+    View the updated inventory here: ${sheetUrl}
+    `;
+  } else {
+    // Default email body for all other items
+    body = `
+    ${itemName} were sent to the mailroom for the next courier delivery.
+    The quantity of ${itemName} has been updated to ${quantity} at ${sheetName}. 
+
+    These items are for Lab Week ${labWeek} in ${course}.
+
+    You can view the updated inventory sheet here: ${sheetUrl}
+    `;
+  }
+
+  sendEmail(sheetName, course, `Inventory Update: ${sheetName}`, body);
+}
+*/
+
+/*
+function sendEmailNotification(sheetName, itemName, quantity, labWeek, course) {
+  const sheetUrl = "https://docs.google.com/spreadsheets/d/1eYD3ksdXCtRYpGYVY77Hlg9RRbagf1qb2V3NTfi__ko/edit?gid=0"; // URL of the sheet
+  sendEmail(sheetName, course, `Inventory Update: ${sheetName}`, 
+`
+${itemName} were sent to the mailroom for the next courier delivery.
+The quantity of ${itemName} has been updated to ${quantity} at ${sheetName}. 
+
+These items are for Lab Week ${labWeek} in ${course}.
+
+You can view the updated inventory sheet here: (${sheetUrl})
+`);
+}
+
+function sendEmailNotificationForZero(sheetName, itemName, course) {
+  const sheetUrl = "https://docs.google.com/spreadsheets/d/1eYD3ksdXCtRYpGYVY77Hlg9RRbagf1qb2V3NTfi__ko/edit?gid=0"; // URL of the sheet
+  sendEmail(sheetName, course, `Inventory Alert: ${sheetName}`, 
+`
+The quantity of ${itemName} has been set to 0 at ${sheetName}. 
+The ${itemName} for ${course} were used or returned to Youngwood.
+
+You can view the updated inventory sheet here: (${sheetUrl})
+`);
+}
+*/
+
+function sendEmail(sheetName, course, subject, body) {
+  const recipients = getEmailAddresses(sheetName, course);
+  if (recipients.length > 0) {
+    try {
+      GmailApp.sendEmail(recipients.join(','), subject, body);
+      Logger.log(`Email sent to: ${recipients.join(', ')}`);
+    } catch (error) {
+      Logger.log(`Failed to send email: ${error.message}`);
+    }
+  } else {
+    Logger.log(`No email recipients found for sheet: ${sheetName} and course: ${course}`);
+  }
+}
+
+
+
+
+function onOpen() {
+  const ui = SpreadsheetApp.getUi();
+  ui.createMenu('Inventory Management')
+    .addItem('Update Item', 'showUpdateItemPrompt')
+    .addToUi();
+}
+
+function showUpdateItemPrompt() {
+  const ui = SpreadsheetApp.getUi();
+  const response = ui.prompt('Update Inventory Item', 
+    'Enter sheet name, item name, and new quantity (comma-separated):', 
+    ui.ButtonSet.OK_CANCEL);
+  
+  if (response.getSelectedButton() === ui.Button.OK) {
+    const input = response.getResponseText().split(',');
+    if (input.length === 3) {
+      const [sheetName, itemName, quantity] = input.map(item => item.trim());
+      updateInventoryItem(sheetName, itemName, parseInt(quantity));
+    } else {
+      ui.alert('Please enter all fields correctly.');
+    }
+  }
+}
+
+function createTimeTrigger() {
+  // Deletes existing triggers to avoid duplicates
+  deleteExistingTriggers('sendUpdateEmail');
+
+  // Create a new time-based trigger to run every hour
+  ScriptApp.newTrigger("sendUpdateEmail")
+    .timeBased()
+    .everyHours(1) // Change to desired frequency (e.g., .everyMinutes(30))
+    .create();
+
+  Logger.log("Time-based trigger created for 'sendUpdateEmail'.");
+}
+
+// Helper to delete existing triggers for the same function
+function deleteExistingTriggers(functionName) {
+  const allTriggers = ScriptApp.getProjectTriggers();
+  for (const trigger of allTriggers) {
+    if (trigger.getHandlerFunction() === functionName) {
+      ScriptApp.deleteTrigger(trigger);
+      Logger.log(`Deleted existing trigger for function: ${functionName}`);
+    }
+  }
+}
+
+
+function sendUpdateEmail() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Requests");
+
+  if (!sheet) {
+    Logger.log("Sheet 'Requests' not found.");
+    return;
+  }
+
+  const data = sheet.getDataRange().getValues(); // Get all data as a 2D array
+
+  // Assume "Processed" is column 5 (E)
+  for (let i = 1; i < data.length; i++) { // Skip header row
+    const location = data[i][0] ? data[i][0].toString().trim() : ""; // Column A
+    const item = data[i][1] ? data[i][1].toString().trim() : "";     // Column B
+    const course = data[i][2] ? data[i][2].toString().trim() : "";   // Column C
+    const lastUpdated = data[i][3] ? data[i][3].toString().trim() : ""; // Column D
+    const processed = data[i][4] ? data[i][4].toString().trim() : "";   // Column E
+
+    // Only process rows with complete data and not already processed
+    if (location && item && course && lastUpdated && processed !== "YES") {
+      const emailAddresses = ['pattersone@westmoreland.edu']; // Add additional recipients
+      const subject = 'Education Center Request';
+
+      // Prepare email body
+      const body = `The following details have been updated:\n\n
+      Location: ${location}\n
+      Item: ${item}\n
+      Course: ${course}\n
+      Last Updated: ${lastUpdated}\n`;
+
+      // Send the email
+      try {
+        MailApp.sendEmail({
+          to: emailAddresses.join(','),
+          subject: subject,
+          body: body
+        });
+        Logger.log(`Email sent to: ${emailAddresses.join(',')}`);
+      } catch (error) {
+        Logger.log(`Error sending email: ${error.message}`);
+      }
+
+      // Mark the row as processed
+      sheet.getRange(i + 1, 5).setValue("YES");
+      Logger.log(`Row ${i + 1} marked as processed.`);
+    }
+  }
+}
+
+
+

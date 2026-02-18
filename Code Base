@@ -1,4 +1,4 @@
-/// Inventory system with google sheets
+
 function updateInventoryItem(sheetName, itemName, quantity) {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(sheetName);
   const data = sheet.getDataRange().getValues();
@@ -337,5 +337,150 @@ function sendUpdateEmail() {
   }
 }
 
+/// new systems
+
+/* =========================================================
+   SEMESTER-BASED WEEKLY ZERO QUANTITY REPORT
+   Change semester start date anytime using setSemesterStart()
+   ========================================================= */
+
+function sendWeeklyZeroQuantityReport() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheets = ss.getSheets();
+  const today = new Date();
+
+  const currentWeek = getSemesterWeekNumber(today);
+  const nextWeek = currentWeek + 1;
+  const thirdWeek = currentWeek + 2;
+
+  let rows = [];
+
+  sheets.forEach(sheet => {
+    const sheetName = sheet.getName();
+
+    if (sheetName === "EmailAddresses" || sheetName === "Requests") return;
+
+    const data = sheet.getDataRange().getValues();
+
+    for (let i = 1; i < data.length; i++) {
+      const item = data[i][0];
+      const quantity = data[i][1];
+      const labWeek = data[i][4];
+      const course = data[i][5];
+
+      if (
+        quantity === 0 &&
+        typeof labWeek === "number" &&
+        (labWeek === currentWeek || labWeek === nextWeek || labWeek === thirdWeek)
+      ) {
+        rows.push({
+          location: sheetName,
+          item: item,
+          course: course,
+          week: labWeek
+        });
+      }
+    }
+  });
+
+  let htmlBody = `
+  <div style="font-family: Arial, sans-serif;">
+    <h2>Weekly Zero Quantity Inventory Report</h2>
+    <p><strong>Semester Weeks Reviewed:</strong> ${currentWeek}, ${nextWeek}, ${thirdWeek}</p>
+  `;
+
+  if (rows.length === 0) {
+    htmlBody += `
+      <p style="color: green; font-weight: bold;">
+        No zero-quantity items found for the selected weeks.
+      </p>
+    `;
+  } else {
+    htmlBody += `
+      <table border="1" cellpadding="6" cellspacing="0" style="border-collapse: collapse;">
+        <tr style="background-color: #f2f2f2; font-weight: bold;">
+          <td>Location</td>
+          <td>Item</td>
+          <td>Course</td>
+          <td>Lab Week</td>
+        </tr>
+    `;
+
+    rows.forEach(r => {
+      htmlBody += `
+        <tr>
+          <td>${r.location}</td>
+          <td>${r.item}</td>
+          <td>${r.course}</td>
+          <td>${r.week}</td>
+        </tr>
+      `;
+    });
+
+    htmlBody += `</table>`;
+  }
+
+  htmlBody += `</div>`;
+
+  MailApp.sendEmail({
+    to: "pattersone@westmoreland.edu",
+    subject: `Zero Quantity Report – Semester Weeks ${currentWeek}-${thirdWeek}`,
+    htmlBody: htmlBody
+  });
+
+  Logger.log("Semester weekly zero quantity report sent.");
+}
+
+
+/* ===== Semester Week Calculation ===== */
+
+function getSemesterWeekNumber(date) {
+  const props = PropertiesService.getScriptProperties();
+  const startDateString = props.getProperty("SEMESTER_START_DATE");
+
+  if (!startDateString) {
+    throw new Error("Semester start date not set. Run setSemesterStart() first.");
+  }
+
+  const semesterStart = new Date(startDateString);
+  const diff = Math.floor((date - semesterStart) / (7 * 24 * 60 * 60 * 1000));
+
+  return diff + 1;
+}
+
+
+/* ===== Set Semester Start Date =====
+   Run this at the beginning of each semester
+   Format: YYYY-MM-DD
+*/
+function setSemesterStart() {
+  const ui = SpreadsheetApp.getUi();
+  const response = ui.prompt(
+    "Set Semester Start Date",
+    "Enter semester start date (YYYY-MM-DD):",
+    ui.ButtonSet.OK_CANCEL
+  );
+
+  if (response.getSelectedButton() === ui.Button.OK) {
+    const input = response.getResponseText().trim();
+    PropertiesService.getScriptProperties().setProperty("SEMESTER_START_DATE", input);
+    ui.alert("Semester start date set to " + input);
+  }
+}
+
+
+/* ===== Weekly Monday Trigger (unchanged logic) ===== */
+
+function createWeeklyZeroReportTrigger() {
+  deleteExistingTriggers('sendWeeklyZeroQuantityReport');
+
+  ScriptApp.newTrigger("sendWeeklyZeroQuantityReport")
+    .timeBased()
+    .onWeekDay(ScriptApp.WeekDay.MONDAY)
+    .atHour(7)
+    .create();
+
+  Logger.log("Weekly zero report trigger created for Monday 7 AM.");
+}
 
 
